@@ -3,7 +3,7 @@
 Browser co-op FPS for 1 to 4 players. Survive the waves. Headshots do more damage.
 
 ## Controls
-WASD move, mouse aim, click shoot, R reload, Shift sprint, Esc menu.
+WASD move, mouse aim, click shoot, right click aim, Space jump, R reload, Shift sprint, Esc menu.
 
 ## Play online with GitHub Pages
 1. Upload these files to the root of a repository.

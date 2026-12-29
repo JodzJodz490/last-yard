@@ -8,24 +8,48 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x17233f);
-scene.fog = new THREE.Fog(0x17233f, 20, 70);
-const camera = new THREE.PerspectiveCamera(80, 1, 0.05, 100);
+scene.fog = new THREE.Fog(0x17233f, 35, 120);
+const camera = new THREE.PerspectiveCamera(80, 1, 0.05, 160);
 camera.rotation.order = 'YXZ';
-scene.add(camera, new THREE.HemisphereLight(0xbfd4ff, 0x33261c, 2.2));
+scene.add(camera, new THREE.HemisphereLight(0xbfd4ff, 0x33261c, 1.4));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
+sun.position.set(25, 45, 18); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0005;
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, far: 120 });
+scene.add(sun);
 const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
 function box(w, h, d, color, x = 0, y = 0, z = 0, parent = scene) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
-  m.position.set(x, y, z); parent.add(m); return m;
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+}
+function round(r1, r2, len, color, x, y, z, parent) {
+  const m = box(1, 1, 1, color, x, y, z, parent);
+  m.geometry.dispose(); m.geometry = new THREE.CylinderGeometry(r1, r2, len, 14); return m;
 }
 const solids = [box(HALF * 2, 1, HALF * 2, 0x4a5263, 0, -0.5, 0)];
-scene.add(new THREE.GridHelper(HALF * 2, 24, 0x7f8ba6, 0x626c82));
+scene.add(new THREE.GridHelper(HALF * 2, 40, 0x7f8ba6, 0x626c82));
 for (const [x, z, w, d] of WALLS) solids.push(box(w, 3, d, 0xb0643c, x, 1.5, z));
 for (const s of [-1, 1]) solids.push(box(HALF * 2, 4, 1, 0x2d3447, 0, 2, s * (HALF + .5)), box(1, 4, HALF * 2, 0x2d3447, s * (HALF + .5), 2, 0));
 const gun = new THREE.Group(); camera.add(gun);
-box(.12, .14, .6, 0x1d1f26, .25, -.22, -.55, gun); box(.08, .2, .1, 0x8a5a34, .25, -.34, -.38, gun);
-const flash = box(.14, .14, .05, 0xffe28a, .25, -.2, -.9, gun); flash.visible = false;
+const METAL = 0x2b2f38, DARK = 0x15171c, WOOD = 0x8a5a34, SKIN = 0xd9a77c;
+// receiver, handguard, stock, grip, magazine
+box(.09, .11, .34, METAL, 0, 0, 0, gun); box(.085, .085, .24, WOOD, 0, -.005, -.29, gun);
+box(.07, .1, .18, WOOD, 0, -.035, .25, gun); box(.075, .14, .03, DARK, 0, -.045, .35, gun);
+box(.05, .14, .07, DARK, 0, -.11, .11, gun).rotation.x = .3;
+box(.055, .19, .09, METAL, 0, -.14, -.07, gun).rotation.x = -.25;
+round(.022, .022, .3, METAL, 0, .015, -.55, gun).rotation.x = Math.PI / 2;
+round(.033, .033, .07, DARK, 0, .015, -.72, gun).rotation.x = Math.PI / 2;
+// iron sights: their tips sit at y = .13, the screen centre when aiming
+for (const x of [-.025, .025]) box(.014, .07, .02, DARK, x, .095, .13, gun);
+box(.012, .1, .014, DARK, 0, .08, -.66, gun); box(.006, .012, .016, 0xff5040, 0, .124, -.66, gun);
+// hands
+box(.07, .07, .11, SKIN, 0, -.1, .13, gun); box(.11, .05, .09, SKIN, 0, -.065, -.3, gun);
+box(.09, .09, .4, 0x3d5240, .08, -.16, .32, gun).rotation.set(.2, .3, 0);
+gun.traverse(m => m.castShadow = m.receiveShadow = false);
+const flash = box(.11, .11, .06, 0xffe28a, 0, .015, -.79, gun); flash.material.emissive.set(0xffc040); flash.visible = false;
 
 let ac;
 function sound(freq, dur, type = 'square', vol = .08) {
@@ -40,7 +64,7 @@ function sound(freq, dur, type = 'square', vol = .08) {
 let me = 'h', isHost = true, running = false, peer, hostConn;
 let players = {}, enemies = [], wave = 0, score = 0, over = false, nextId = 1, pause = 3;
 const conns = new Map();
-const newPlayer = (name, slot) => ({ name, slot, x: -6 + slot * 4, z: 20, yaw: 0, hp: 100, rev: 0 });
+const newPlayer = (name, slot) => ({ name, slot, x: -6 + slot * 4, z: HALF - 6, y: 0, yaw: 0, hp: 100, rev: 0 });
 const num = (v, lim) => Number.isFinite(v) ? Math.max(-lim, Math.min(lim, v)) : 0;
 const cleanName = n => String(n || 'Player').slice(0, 14);
 
@@ -50,13 +74,13 @@ function restart() {
   respawn(); conns.forEach(c => c.send({ t: 'reset' }));
 }
 function respawn() {
-  const p = players[me]; camera.position.set(p ? p.x : 0, 1.6, 20); camera.rotation.set(0, 0, 0); ammo = 24; reloading = 0;
+  const p = players[me]; camera.position.set(p ? p.x : 0, 1.6, HALF - 6); jumpY = vy = 0; eye = 1.6; camera.rotation.set(0, 0, 0); ammo = 24; reloading = 0;
 }
 function spawn() {
   wave++;
   for (let i = 0; i < waveSize(wave, Object.keys(players).length); i++) {
     const type = i % 3 === 2 ? 1 : 0;
-    enemies.push({ id: nextId++, type, x: (Math.random() - .5) * 44, z: -22 + Math.random() * 6, hp: type ? 60 : 80 + wave * 5, cd: 2 });
+    enemies.push({ id: nextId++, type, x: (Math.random() - .5) * (HALF * 2 - 4), z: 4 - HALF + Math.random() * 8, hp: type ? 60 : 80 + wave * 5, cd: 2 });
   }
 }
 function damage(id, head, from) {
@@ -99,16 +123,40 @@ function simulate(dt) {
 }
 
 const meshes = new Map(), mates = new Map();
-function figure(color, head = 0xe8c9a8) {
+// every part is a direct child of the group, which is how shoot() finds the owner
+function figure(color, skin = SKIN, horns = false, armed = true) {
   const g = new THREE.Group();
-  box(.8, 1.2, .5, color, 0, .7, 0, g); box(.5, .5, .5, head, 0, 1.6, 0, g).userData.head = true;
-  box(.4, .1, .1, 0x111111, 0, 1.65, .26, g);
+  const legs = [-.2, .2].map(x => {
+    const leg = box(.26, .7, .3, 0x262b36, x, .45, 0, g);
+    box(.3, .16, .42, DARK, 0, -.37, .06, leg); return leg;
+  });
+  box(.72, .72, .4, color, 0, 1.16, 0, g); box(.6, .42, .1, METAL, 0, 1.24, .22, g); box(.74, .1, .42, DARK, 0, .84, 0, g);
+  for (const x of [-.48, .48]) {
+    round(.16, .16, .24, METAL, x, 1.45, 0, g);
+    const arm = round(.1, .08, .66, color, x, armed ? 1.2 : 1.32, armed ? .12 : .28, g);
+    arm.rotation.x = armed ? -.5 : -1.35;
+    box(.16, .16, .16, skin, 0, -.38, 0, arm);
+  }
+  const head = [round(.23, .2, .42, skin, 0, 1.76, 0, g), box(.3, .07, .08, DARK, 0, 1.68, .18, g)];
+  for (const x of [-.09, .09]) {
+    const eye = box(.08, .06, .04, 0xffee55, x, 1.8, .22, g); eye.material.emissive.set(0xaa8800); head.push(eye);
+  }
+  if (horns) for (const x of [-.15, .15]) { const h = round(0, .07, .25, 0xeee6d0, x, 2.06, 0, g); h.rotation.z = -x * 2; head.push(h); }
+  else head.push(round(.26, .26, .14, METAL, 0, 1.98, 0, g));
+  head.forEach(m => m.userData.head = true);
+  if (armed) { box(.12, .14, .7, DARK, .2, 1.05, .5, g); box(.08, .2, .1, METAL, .2, .92, .45, g); }
+  g.userData.legs = legs;
   scene.add(g); return g;
+}
+function walk(g, x, z) {
+  const moved = Math.hypot(x - g.position.x, z - g.position.z);
+  g.userData.step = (g.userData.step || 0) + Math.min(moved, .3) * 4;
+  g.userData.legs.forEach((leg, i) => leg.rotation.x = moved > .002 ? Math.sin(g.userData.step + i * Math.PI) * .6 : 0);
 }
 function sync(map, items, make, place) {
   for (const [k, v] of items) { if (!map.has(k)) map.set(k, make(v)); place(map.get(k), v); }
   const keys = new Set(items.map(i => i[0]));
-  for (const [k, m] of map) if (!keys.has(k)) { scene.remove(m); map.delete(k); }
+  for (const [k, m] of map) if (!keys.has(k)) { scene.remove(m); m.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); map.delete(k); }
 }
 function tracer([x1, z1, x2, z2]) {
   const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 1.5, z1), new THREE.Vector3(x2, 1.4, z2)]), new THREE.LineBasicMaterial({ color: 0xff5050 }));
@@ -117,6 +165,7 @@ function tracer([x1, z1, x2, z2]) {
 
 const keys = {};
 let ammo = 24, reloading = 0, cooldown = 0, firing = false, recoil = 0;
+let aiming = false, aim = 0, jumpY = 0, vy = 0, eye = 1.6;
 const ray = new THREE.Raycaster();
 function reload() { if (!reloading && ammo < 24) { reloading = 1.3; sound(180, .2, 'triangle'); } }
 function shoot() {
@@ -135,16 +184,22 @@ function shoot() {
   $('cross').className = 'hit'; setTimeout(() => $('cross').className = '', 100); sound(msg.head ? 1400 : 900, .07, 'triangle');
 }
 
-addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyR') reload(); if (e.code === 'Enter' && over && isHost) restart(); });
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyR') reload(); if (e.code === 'Space') { e.preventDefault(); if (!jumpY && document.pointerLockElement) vy = 6.5; } if (e.code === 'Enter' && over && isHost) restart(); });
 addEventListener('keyup', e => keys[e.code] = false);
-addEventListener('mousedown', () => { if (document.pointerLockElement) firing = true; });
-addEventListener('mouseup', () => firing = false);
+addEventListener('mousedown', () => { 
+  if (!document.pointerLockElement) return;
+  if (e.button === 0) firing = true;
+  if (e.button === 2) aiming = true;
+});
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('mouseup', e => { if (e.button === 0) firing = false; if (e.button === 2) aiming = false; });
 addEventListener('mousemove', e => {
   if (!document.pointerLockElement) return;
-  camera.rotation.y -= e.movementX * .0022;
-  camera.rotation.x = Math.max(-1.5, Math.min(1.5, camera.rotation.x - e.movementY * .0022));
+  const sens = .0022 * camera.fov / 80;
+  camera.rotation.y -= e.movementX * sens;
+  camera.rotation.x = Math.max(-1.5, Math.min(1.5, camera.rotation.x - e.movementY * sens));
 });
-document.addEventListener('pointerlockchange', () => { $('menu').hidden = !!document.pointerLockElement; firing = false; for (const k in keys) keys[k] = false; });
+document.addEventListener('pointerlockchange', () => { $('menu').hidden = !!document.pointerLockElement; firing = aiming = false; for (const k in keys) keys[k] = false; });
 renderer.domElement.onclick = () => running && renderer.domElement.requestPointerLock();
 
 function begin() {
@@ -169,7 +224,7 @@ function hostGame(online) {
     c.on('data', m => {
       const p = players[c.peer];
       if (!p || !m) return;
-      if (m.t === 'move' && p.hp > 0) Object.assign(p, collide({ x: num(m.x, HALF), z: num(m.z, HALF) }), { yaw: num(m.yaw, 1e6) });
+      if (m.t === 'move' && p.hp > 0) Object.assign(p, collide({ x: num(m.x, HALF), z: num(m.z, HALF) }), { y: Math.max(0, num(m.y, 3)), yaw: num(m.yaw, 1e6) });
       if (m.t === 'hit') damage(m.id, m.head === true, c.peer);
     });
     c.on('close', () => { conns.delete(c.peer); delete players[c.peer]; });
@@ -210,21 +265,23 @@ renderer.setAnimationLoop(now => {
     if (reloading && (reloading -= dt) <= 0) { reloading = 0; ammo = 24; }
     if (p.hp > 0 && locked && !over) {
       const f = !!keys.KeyW - !!keys.KeyS, s = !!keys.KeyD - !!keys.KeyA, y = camera.rotation.y;
-      const v = (keys.ShiftLeft ? 9 : 6) * dt / (Math.hypot(f, s) || 1);
+      const v = (aiming ? 3.5 : keys.ShiftLeft ? 9 : 6) * dt / (Math.hypot(f, s) || 1);
       camera.position.x += (-Math.sin(y) * f + Math.cos(y) * s) * v;
       camera.position.z += (-Math.cos(y) * f - Math.sin(y) * s) * v;
       collide(camera.position);
       if (firing) shoot();
     }
-    if (isHost) Object.assign(p, { x: camera.position.x, z: camera.position.z, yaw: camera.rotation.y });
+    if (isHost) Object.assign(p, { x: camera.position.x, z: camera.position.z, y: jumpY, yaw: camera.rotation.y });
     // solo pauses in the menu; online games keep going
     if (isHost && (locked || conns.size)) simulate(dt);
     if ((sendIn -= dt) <= 0) {
       sendIn = .05;
       if (isHost) conns.forEach(c => c.send({ t: 'state', players, enemies, wave, score, over }));
-      else hostConn.send({ t: 'move', x: camera.position.x, z: camera.position.z, yaw: camera.rotation.y });
+      else hostConn.send({ t: 'move', x: camera.position.x, z: camera.position.z, y: jumpY, yaw: camera.rotation.y });
     }
-    camera.position.y += ((p.hp > 0 ? 1.6 : .5) - camera.position.y) * .15;
+    if (locked || !isHost || conns.size) { vy -= 18 * dt; jumpY = Math.max(0, jumpY + vy * dt); if (!jumpY) vy = 0; }
+    eye += ((p.hp > 0 ? 1.6 : .5) - eye) * .15;
+    camera.position.y = eye + jumpY;
     if (p.hp < lastHp) { $('hurt').style.opacity = .6; sound(120, .25, 'sawtooth', .12); }
     lastHp = p.hp;
     let best = 0;
@@ -234,13 +291,17 @@ renderer.setAnimationLoop(now => {
     $('team').textContent = Object.values(players).map(q => `${q.name}: ${q.hp > 0 ? Math.ceil(q.hp) : 'down'}`).join('\n');
     $('msg').textContent = over ? (isHost ? 'Game over. Press Enter to restart.' : 'Game over. Waiting for the host.') : p.hp <= 0 ? 'You are down. A teammate can stand next to you to revive you.' : '';
   }
-  sync(meshes, enemies.map(e => [e.id, e]), e => figure(e.type ? 0x8b3fd1 : 0xd9363e, 0x9fbf6f), (g, e) => {
-    g.rotation.y = p ? Math.atan2(p.x - e.x, p.z - e.z) : 0; g.position.set(e.x, 0, e.z);
+  sync(meshes, enemies.map(e => [e.id, e]), e => figure(e.type ? 0x8b3fd1 : 0xd9363e, 0x8fb06a, !e.type, !!e.type), (g, e) => {
+    g.rotation.y = p ? Math.atan2(p.x - e.x, p.z - e.z) : 0; walk(g, e.x, e.z); g.position.set(e.x, 0, e.z);
   });
   sync(mates, Object.entries(players).filter(([k]) => k !== me), q => figure(COLORS[q.slot]), (g, q) => {
-    g.position.set(q.x, 0, q.z); g.rotation.y = q.yaw + Math.PI; g.scale.y = q.hp > 0 ? 1 : .3;
+    walk(g, q.x, q.z); g.position.set(q.x, q.y, q.z); g.rotation.y = q.yaw + Math.PI; g.scale.y = q.hp > 0 ? 1 : .3;
   });
-  recoil = Math.max(0, recoil - dt * 8); gun.position.z = recoil * .08; gun.rotation.x = recoil * .12;
+  recoil = Math.max(0, recoil - dt * 8); aim += ((aiming && !reloading ? 1 : 0) - aim) * Math.min(1, dt * 14);
+  gun.position.set(.25 * (1 - aim), -.22 + .09 * aim, -.55 + .05 * aim + recoil * .08);
+  gun.rotation.x = recoil * .12 * (1 - aim * .8);
+  camera.fov = 80 - 35 * aim; camera.updateProjectionMatrix();
+  $('cross').style.opacity = aim > .5 && !$('cross').className ? 0 : 1;
   flash.visible = recoil > .6; $('hurt').style.opacity *= .92;
   renderer.render(scene, camera);
 });

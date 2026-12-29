@@ -1,6 +1,7 @@
 // Pure rules, shared by the game and test.mjs.
-export const HALF = 24;
-export const WALLS = [[-10,-8,4,4],[10,-8,4,4],[-10,9,4,4],[10,9,4,4],[0,0,8,2],[-18,0,2,8],[18,0,2,8]]; // x,z,w,d
+export const HALF = 40;
+export const WALLS = [[-10,-8,4,4],[10,-8,4,4],[-10,9,4,4],[10,9,4,4],[0,0,8,2],[-18,0,2,8],[18,0,2,8],
+  [-28,-24,6,6],[28,-24,6,6],[-28,22,6,6],[28,22,6,6],[0,-28,12,2],[0,26,12,2],[-30,0,8,2],[30,0,8,2]]; // x,z,w,d
 
 export function collide(p, r = 0.5) {
   p.x = Math.max(-HALF + r, Math.min(HALF - r, p.x));
